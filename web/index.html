@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="application-version" content="__APP_VERSION__" />
+    <!-- Fallback CSP for hosts that cannot set headers: same policy as web/scripts/serve.mjs
+         without frame-ancestors (not allowed in <meta>). Headers from the server take precedence. -->
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <title>Кодстайл MySQL · mysql-codestyle</title>
+    <link rel="icon" href="./app.ico" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="./app.ico" width="28" height="28" alt="" />
+        <h1>Проверка кодстайла MySQL</h1>
+      </div>
+      <div class="topbar-right">
+        <div class="engine" id="engine-status" data-state="loading" role="status" aria-live="polite">
+          <span class="dot"></span><span class="label">Загрузка движка…</span>
+        </div>
+        <button class="icon-btn" id="btn-theme" type="button" title="Тема: как в системе" aria-label="Переключить тему">
+          <span class="theme-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <div class="toolbar" role="toolbar" aria-label="Действия">
+      <label class="btn" title="Открыть .sql файл (или перетащите файл в редактор)">
+        <input type="file" id="file-input" class="visually-hidden" accept=".sql,.txt,text/plain" />
+        Открыть файл
+      </label>
+      <div class="seg" role="radiogroup" aria-label="Режим проверки">
+        <label title="Процедура целиком: DELIMITER, CREATE PROCEDURE ... END">
+          <input type="radio" name="mode" value="file" checked /> <span>Целый файл</span></label>
+        <label title="Кусок кода из середины процедуры: не ругается на начальный отступ и конец файла">
+          <input type="radio" name="mode" value="fragment" /> <span>Фрагмент</span></label>
+      </div>
+      <span class="spacer"></span>
+      <span class="auto-hint" title="Проверка запускается сама после вставки, открытия файла или паузы в наборе. Ctrl+Enter — проверить сразу">Проверка автоматическая</span>
+      <button class="btn" id="btn-stop" disabled title="Прервать долгую проверку (движок перезапустится)">Остановить</button>
+      <span class="sep"></span>
+      <button class="btn" id="btn-copy" title="Скопировать код из левого редактора">Копировать</button>
+      <button class="btn" id="btn-download" title="Скачать код из левого редактора">Скачать .sql</button>
+    </div>
+
+    <main class="layout" id="layout">
+      <section class="editor-pane" aria-label="Редактор SQL">
+        <div class="editor-head">
+          <span id="file-name">Без имени</span>
+          <span class="meta"><span id="eol">LF</span> · Tab 3 · <span id="cursor">1:1</span></span>
+        </div>
+        <div class="compare-head" id="compare-head">
+          <div class="side">Исходный код</div>
+          <div class="side right">
+            <span>Исправленный вариант</span>
+            <label class="check small" title="Переименовать локальные переменные в var_..., переменные JSON в js_..., курсоры в cur_... (п. 2.4). Колонки, алиасы и параметры не меняются; спорные случаи пропускаются с объяснением">
+              <input type="checkbox" id="rename-toggle" /> <span>+ переименовать var_/js_/cur_</span>
+            </label>
+            <span id="compare-summary" class="muted" aria-live="polite"></span>
+            <div class="compare-actions">
+              <button class="btn small" id="btn-prepare-fix" type="button" disabled hidden>Подготовить исправления</button>
+              <button class="btn small" id="btn-apply-all" type="button" disabled title="Заменить исходный код исправленным">Применить все исправления</button>
+              <button class="btn small" id="btn-copy-fixed" type="button" disabled>Копировать исправленный</button>
+              <button class="btn small" id="btn-download-fixed" type="button" disabled>Скачать исправленный .sql</button>
+            </div>
+          </div>
+        </div>
+        <div id="editor" hidden></div>
+        <div id="compare"></div>
+        <div class="drop-hint" id="drop-hint">Отпустите файл, чтобы открыть его</div>
+      </section>
+      <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Ширина панели результатов" tabindex="0" title="Перетащите, чтобы изменить ширину панели"></div>
+      <aside class="results-pane" aria-label="Результаты проверки">
+        <div class="results-head" id="results-head" hidden>
+          <input type="search" id="results-filter" placeholder="Фильтр: код правила, пункт или текст" aria-label="Фильтр нарушений" autocomplete="off" />
+          <button class="btn small" id="btn-report" type="button" title="Скопировать список нарушений как текст (для ревью)">Скопировать отчет</button>
+        </div>
+        <div class="results-body" id="results">
+          <div class="placeholder">
+            <p class="placeholder-title">Вставьте SQL или откройте файл</p>
+            <p>Для всей процедуры выберите «Целый файл», для отдельного участка — «Фрагмент».</p>
+            <p class="privacy">Проверка выполняется на этом компьютере.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer" id="versions">Версии: загрузка…</footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

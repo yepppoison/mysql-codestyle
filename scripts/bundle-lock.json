@@ -1,0 +1,26 @@
+{
+  "pyodide": {
+    "version": "314.0.7",
+    "archive": "pyodide-314.0.7.tar.bz2",
+    "url": "https://github.com/pyodide/pyodide/releases/download/314.0.7/pyodide-314.0.7.tar.bz2",
+    "sha256": "192b5864e6e6d30ab074861af800cb8b4acb0998ef0f9342c3367448aeb86645",
+    "python": "3.14.2",
+    "packages": ["micropip", "regex", "pyyaml", "jinja2", "markupsafe", "click"]
+  },
+  "wheels": {
+    "sqlfluff-4.5.0-py3-none-any.whl": "471a9abcad8061e36b69f711a6d89393241e30f9d1e0869f79965c0ae2c889c7",
+    "colorama-0.4.6-py2.py3-none-any.whl": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+    "diff_cover-11.0.1-py3-none-any.whl": "40d559e47ee9bcec35194fd9726d408a242608c54fbd0cdab244ae4324c1c7da",
+    "pathspec-1.1.1-py3-none-any.whl": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+    "platformdirs-4.3.6-py3-none-any.whl": "73e575e1408ab8103900836b97580d5307456908a03e92031bab39e4554cc3fb",
+    "pluggy-1.7.0-py3-none-any.whl": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+    "pygments-2.21.0-py3-none-any.whl": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+    "tblib-3.2.2-py3-none-any.whl": "26bdccf339bcce6a88b2b5432c988b266ebbe63a4e593f6b578b1d2e723d2b76",
+    "tqdm-4.70.1-py3-none-any.whl": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+    "chardet-5.2.0-py3-none-any.whl": "e1cf59446890a00105fe7b7912492ea04b6e6f06d4b742b2c788469e34c82970"
+  },
+  "notes": {
+    "platformdirs": "newer than 4.3.6 fails in Pyodide: ImportError cannot import name 'geteuid' from 'os'",
+    "chardet": "5.2.0 is the last pure-python wheel"
+  }
+}

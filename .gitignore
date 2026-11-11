@@ -1,0 +1,17 @@
+.venv/
+.tools/
+.cache/
+node_modules/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+plugin/build/
+
+web/dist/
+web/public/pyodide/
+web/public/wheels/
+web/public/config/
+web/public/manifest.json
+launcher/obj/
+release/

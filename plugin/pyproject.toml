@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlfluff-dbsp"
+version = "0.7.2"
+description = "SQLFluff rules for MySQL stored code codestyle"
+requires-python = ">=3.10"
+# The plugin patches the mysql grammar (SAVEPOINT) and relies on parse tree
+# shapes of this exact SQLFluff version.
+dependencies = ["sqlfluff==4.5.0"]
+
+[project.entry-points.sqlfluff]
+sqlfluff_dbsp = "sqlfluff_dbsp"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sqlfluff_dbsp = ["*.cfg"]

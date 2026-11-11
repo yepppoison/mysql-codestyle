@@ -1,0 +1,168 @@
+# SQLFluff config of the MySQL codestyle linter.
+# Numbers in comments (1.1, 2.4, 3.5 ...) are points of the codestyle (docs/RULES.md).
+# Rule -> point mapping: docs/RULES.md.
+#
+# KEEP THIS FILE ASCII-ONLY: SQLFluff reads config files with the locale
+# encoding (cp1251 on Russian Windows) and fails on UTF-8 Cyrillic.
+# Pinned: SQLFluff 4.5.0 + sqlfluff-dbsp (plugin/). Same file is used by the CLI
+# and by the web page (copied by scripts/build_bundle.py).
+
+[sqlfluff]
+dialect = mysql
+# raw: no Jinja processing (stored procedures have no templates)
+templater = raw
+# 1.6: a line is not longer than 200 characters (tab = tab_space_size)
+max_line_length = 200
+# DEFAULT IS 20000: larger files are SKIPPED with a warning and "pass". Never remove.
+large_file_skip_byte_limit = 0
+# SQL files are UTF-8 (BOM allowed). Fixed instead of "autodetect": chardet
+# guesses differ between versions (native vs Pyodide) and make native and browser results differ.
+encoding = utf-8-sig
+# Heuristic rules: reported as warnings, they do not fail the check
+#   DS03 (3.7 session variables reset), DC04 (3.2 BOOL/BOOLEAN),
+#   TT03 (3.5 DROP of a temporary table that is never created: the caller may create it),
+#   NM07 (2.2 word reserved only in some MySQL versions)
+warnings = DS03, DC04, TT03, NM07
+exclude_rules =
+    # identifier case: may break table names with lower_case_table_names=0 (never enable)
+    CP02,
+    # function case: not regulated by the codestyle
+    CP03,
+    # comma position: the codestyle allows leading and trailing commas (1.2)
+    LT04,
+    # one select target per line: not required
+    LT09,
+    # keywords on a new line: "desirable" in the codestyle, example 3.9 is one line
+    LT14,
+    # UNION without DISTINCT/ALL: not in the codestyle
+    AM02,
+    # keywords as identifiers: noisy on non-reserved MySQL words (path, name, level);
+    # replaced by NM05 (2.2) with the list of MySQL reserved words
+    RF04,
+    # duplicate table alias: the codestyle does not regulate it, MySQL itself rejects real
+    # duplicates; SQLFluff also counts aliases of a derived table as duplicates of the outer query
+    AL04,
+    # self-alias (t.id AS id): replaced by FM03 (1.2), case-sensitive and report-only
+    AL09,
+    # unnecessary backticks (`proc_name`): not in the codestyle; SHOW CREATE / dbForge always quote names
+    RF06,
+    # rules that are not in the codestyle
+    AM04, AM05, AL05, CV06, CV12, RF02, RF03, ST05, ST06, ST09
+
+[sqlfluff:indentation]
+# 1.1: indentation with tabs, tab size 3
+indent_unit = tab
+tab_space_size = 3
+# 1.3: JOIN is indented by one tab
+# NOTE: LT02 crashes on UPDATE ... JOIN ... SET with this option (SQLFluff bug)
+indented_joins = True
+# 1.3, 1.4: first condition on the ON/WHERE line, next AND on new lines
+implicit_indents = allow
+# 3.3 example: VALUES / SELECT of an INSERT are indented one level under INSERT.
+# Custom option of the sqlfluff-dbsp grammar patch (plugin/src/sqlfluff_dbsp/dialect_patch.py)
+indented_insert_source = True
+# 3.2, 3.3 examples: DECLARE EXIT HANDLER ... / <tab>BEGIN ... END - the handler block is
+# indented one level under DECLARE. Custom option of the sqlfluff-dbsp grammar patch.
+indented_handler_block = True
+
+# General principles: keywords in UPPERCASE
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper
+
+# General principles, 3.2: data types in UPPERCASE
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = upper
+
+# NULL/TRUE/FALSE: not regulated by the codestyle, upper by default
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = upper
+
+# 1.2: table and subquery aliases without AS
+[sqlfluff:rules:aliasing.table]
+aliasing = implicit
+
+# 1.2: column aliases with AS
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit
+
+# 1.2: "no aliases without need" is checked by FM03, not AL09:
+# AL09 compares names case-insensitively (`t.Id AS id` changes the result column label and is
+# not redundant) and its fix deletes the alias (fixes are limited to formatting and case).
+
+# 1.5: GROUP BY/ORDER BY by name, not by number
+[sqlfluff:rules:ambiguous.column_references]
+group_by_and_order_by_style = explicit
+
+# The codestyle uses COUNT(1)
+[sqlfluff:rules:convention.count_rows]
+prefer_count_1 = True
+
+# CREATE PROCEDURE name( without a space before the bracket
+[sqlfluff:layout:type:procedure_parameter_list]
+spacing_before = touch:inline
+
+# 1.1: space after comma. Example 1.2 (",cst.name") contradicts it
+[sqlfluff:layout:type:comma]
+spacing_before = touch
+spacing_after = single
+line_position = trailing
+
+# DEFINER=`user`@`%` exactly as SHOW CREATE PROCEDURE / dbForge print it: spacing not checked
+[sqlfluff:layout:type:definer_segment]
+spacing_within = any
+
+# DEFINER = `root`@`%` is not "special characters in a name"
+[sqlfluff:rules:references.special_chars]
+quoted_identifiers_policy = none
+
+# ---------------------------------------------------------------- plugin
+# sqlfluff-dbsp parameters (defaults are in plugin_default_config.cfg,
+# repeated here so that the effective values are visible in one place)
+
+# 2.4
+[sqlfluff:rules:NM01]
+param_prefix = arg_
+out_param_prefix = out_
+
+[sqlfluff:rules:NM02]
+var_prefix = var_
+cursor_prefix = cur_
+json_prefix = js_
+
+# 3.10
+[sqlfluff:rules:NM03]
+cte_prefix = cte_
+
+# 2.3: prefixes compared case-insensitively
+# index_name_check: full = IDX_<table>_<columns>, table = IDX_<table>..., prefix = IDX_...
+[sqlfluff:rules:NM04]
+index_prefix = IDX_
+unique_index_prefix = UK_
+index_name_check = full
+
+# 2.2: comments on tables and columns; temporary tables are not checked
+[sqlfluff:rules:CM01]
+check_temporary = False
+
+# 3.12
+[sqlfluff:rules:CM02]
+max_lines_without_header = 250
+
+# 3.8
+[sqlfluff:rules:FM01]
+max_string_length = 120
+
+# 3.7
+[sqlfluff:rules:DS03]
+ignore_session_vars =
+skip_prepare_vars = True
+
+# 3.6
+[sqlfluff:rules:HD02]
+reusable_tag = #reusable
+silent_mode_param = arg_silent_mode
+allow_rollback_in_exit_handler = True
+
+# 2.2: the codestyle also names `user` and `text`, which are not reserved in MySQL
+[sqlfluff:rules:NM05]
+extra_words = user, text
