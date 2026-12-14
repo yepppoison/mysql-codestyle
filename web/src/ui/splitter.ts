@@ -1,20 +1,37 @@
 // Draggable divider between the editor and the results panel (desktop layout only).
 const KEY = "codestyle-results-width";
 const MIN = 280;
+// The same space for the editor and handle as in .layout's grid template.
+const RESERVED = 448;
 
 export function initSplitter(handle: HTMLElement, layout: HTMLElement) {
+  const pane = layout.querySelector<HTMLElement>(".results-pane")!;
+  pane.id ||= "results-pane";
+  const maxWidth = () => Math.max(MIN, layout.clientWidth - RESERVED);
+  const updateValue = () => {
+    if (!handle.offsetWidth) return;
+    const width = pane.offsetWidth;
+    handle.setAttribute("aria-valuemax", String(maxWidth()));
+    handle.setAttribute("aria-valuenow", String(width));
+    handle.setAttribute("aria-valuetext", `${width} пикс.`);
+  };
+  handle.setAttribute("aria-controls", pane.id);
+  handle.setAttribute("aria-valuemin", String(MIN));
+  const observer = new ResizeObserver(updateValue);
+  observer.observe(layout);
+  observer.observe(pane);
   const setWidth = (px: number) => {
-    const max = Math.max(MIN, layout.clientWidth - 420);
-    const w = Math.round(Math.min(max, Math.max(MIN, px)));
+    const w = Math.round(Math.min(maxWidth(), Math.max(MIN, px)));
     layout.style.setProperty("--results-w", `${w}px`);
     return w;
   };
   try {
     const saved = Number(localStorage.getItem(KEY));
-    if (saved > 0) setWidth(saved);
+    if (saved > 0 && Number.isFinite(saved)) layout.style.setProperty("--results-w", `${saved}px`);
   } catch {
     /* ignore */
   }
+  updateValue();
   const remember = (w: number) => {
     try {
       localStorage.setItem(KEY, String(w));
@@ -46,11 +63,16 @@ export function initSplitter(handle: HTMLElement, layout: HTMLElement) {
     handle.addEventListener("pointercancel", up);
   });
   handle.addEventListener("keydown", e => {
-    const step = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0;
-    if (!step) return;
+    let next: number;
+    switch (e.key) {
+      case "ArrowLeft": next = pane.offsetWidth + 24; break;
+      case "ArrowRight": next = pane.offsetWidth - 24; break;
+      case "Home": next = MIN; break;
+      case "End": next = maxWidth(); break;
+      default: return;
+    }
     e.preventDefault();
-    const current = parseFloat(getComputedStyle(layout).getPropertyValue("--results-w")) || 400;
-    remember(setWidth(current + step));
+    remember(setWidth(next));
   });
   handle.addEventListener("dblclick", () => {
     layout.style.removeProperty("--results-w");

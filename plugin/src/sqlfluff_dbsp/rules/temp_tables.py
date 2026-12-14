@@ -4,12 +4,30 @@ from __future__ import annotations
 import difflib
 
 from sqlfluff.core.rules import BaseRule, LintResult, RuleContext
-from sqlfluff.core.rules.crawlers import RootOnlyCrawler
+from sqlfluff.core.rules.crawlers import RootOnlyCrawler, SegmentSeekerCrawler
 
 from sqlfluff_dbsp.segments import (
     IDENT_TYPES, Unit, block_label, code_children, first_child, ident_name, ident_name_lower, is_handler,
     is_temporary, iter_units, loc, main_block, temp_creates, temp_drops, unquote,
 )
+
+
+class Rule_TT04(BaseRule):
+    """3.5: имя временной таблицы начинается с tmp_."""
+
+    groups = ("all", "dbsp")
+    crawl_behaviour = SegmentSeekerCrawler({"create_table_statement"})
+    config_keywords = ["temp_table_prefix"]
+
+    def _eval(self, context: RuleContext):
+        if not is_temporary(context.segment):
+            return None
+        table = first_child(context.segment, "table_reference")
+        if table is None or ident_name_lower(table).startswith(self.temp_table_prefix.lower()):
+            return None
+        name = next((s for s in reversed(table.segments) if s.is_type(*IDENT_TYPES)), table)
+        return LintResult(anchor=name, description=(
+            f"3.5: имя временной таблицы {name.raw} должно начинаться с {self.temp_table_prefix}"))
 
 
 class Rule_TT01(BaseRule):

@@ -3,7 +3,7 @@
 The same code runs natively and in Pyodide, so the browser and the CLI behave the same.
 
 * BOM is removed, CRLF is normalised to LF for SQLFluff and restored on output.
-* Fragment mode: file-level rules (LT12, LT13, CM02) are disabled and the
+* Fragment mode: file-level rules (LT12, LT13, CM02, DC05) are disabled and the
   common leading indentation of the fragment is removed before linting
   (columns are shifted back), so a piece copied from the middle of a
   procedure is not reported as "first line should not be indented".
@@ -11,7 +11,9 @@ The same code runs natively and in Pyodide, so the browser and the CLI behave th
 """
 from __future__ import annotations
 
+import gc
 import re
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Optional
@@ -22,7 +24,7 @@ from sqlfluff.core.linter.common import ParsedString
 from sqlfluff.core.parser.segments.base import BaseSegment
 from sqlfluff.core.rules.base import RulePack
 
-from sqlfluff_dbsp import fix_guard
+from sqlfluff_dbsp import batch_fix, fix_guard
 from sqlfluff_dbsp.i18n import translate
 from sqlfluff_dbsp.rule_map import RULE_POINTS, SECTIONS, is_internal_error, is_parse_error
 
@@ -32,10 +34,12 @@ FRAGMENT_EXCLUDE = ["LT12", "LT13", "CM02", "DC05"]
 # LT05 needs manual line breaking. LT06 can affect function resolution in MySQL.
 AUTO_FIX_RULES = frozenset({
     "AL01", "AL02", "CP01", "CP04", "CP05",
-    "LT01", "LT02", "LT03", "LT07", "LT08", "LT10", "LT11", "LT12", "LT13", "LT15",
+    "FM05", "FM06", "FM07", "FM08", "FM09", "FM10", "FM11",
+    "LT01", "LT02", "LT03", "LT04", "LT07", "LT10", "LT11", "LT12", "LT13", "LT15",
 })
 
 _config_cache: dict[tuple, FluffConfig] = {}
+_BATCH_MIN_CHARS = 8192
 _skip_reparse = ContextVar("sqlfluff_dbsp_skip_reparse", default=False)
 _validate_segment = BaseSegment.validate_segment_with_reparse
 
@@ -212,11 +216,60 @@ def parse_hints(text: str) -> list[str]:
     return hints
 
 
-def lint_text(sql: str, config_path: str, fragment: bool = False,
-              extra_exclude: Optional[list[str]] = None) -> list[dict[str, Any]]:
+class PreviewCache:
+    """Одноразовая передача разбора из проверки в превью внутри одного Worker."""
+
+    def __init__(self) -> None:
+        self._checked: tuple[str, FluffConfig, ParsedString, list[dict[str, Any]], batch_fix.Plan] | None = None
+
+    def clear(self) -> None:
+        self._checked = None
+
+    def _take(self, sql: str, cfg: FluffConfig):
+        if self._checked is not None:
+            source, config, parsed, violations, plan = self._checked
+            self.clear()
+            # get_config выдаёт отдельные объекты для каждого режима и набора исключений.
+            if config is cfg and source == sql:
+                return parsed, violations, plan
+        return None, None, None
+
+
+@contextmanager
+def _large_sql_gc(text: str):
+    """Реже обходить всё дерево SQLFluff при массовом создании временных объектов."""
+    previous = gc.get_threshold()
+    # Только стандартный трёхпоколенческий GC. В Pyodide с инкрементальным
+    # сборщиком выигрыша нет. Не меняем настройки вызывающего приложения.
+    if (len(text) < 8192 or previous != (700, 10, 10) or not gc.isenabled()
+            or threading.current_thread() is not threading.main_thread()
+            or any(t is not threading.main_thread() and not t.daemon for t in threading.enumerate())):
+        yield
+        return
+    thresholds = (30000, 50, 10)
+    gc.set_threshold(*thresholds)
+    try:
+        yield
+    finally:
+        if gc.get_threshold() == thresholds:
+            gc.set_threshold(*previous)
+
+
+def lint_text(sql: str, config_path: str, fragment: bool = False, extra_exclude: Optional[list[str]] = None,
+              *, preview: PreviewCache | None = None) -> list[dict[str, Any]]:
+    if preview is not None:
+        preview.clear()
     text, _crlf, indent = _prepare(sql, fragment)
     cfg = get_config(config_path, fragment, extra_exclude)
-    out = _violations(Linter(config=cfg).lint_string(text), indent)
+    linter = Linter(config=cfg)
+    with _large_sql_gc(text):
+        parsed = linter.parse_string(text, fname="<string input>")
+        linted = linter.lint_parsed(parsed, linter.get_rulepack())
+        out = _violations(linted, indent)
+    if preview is not None:
+        # Подсказки об ошибках разбора добавляются только в ответ lint_text.
+        plan = batch_fix.plan_for(linted, AUTO_FIX_RULES) if len(text) >= _BATCH_MIN_CHARS else []
+        preview._checked = (sql, cfg, parsed, [v.copy() for v in out], plan)
     if any(v["kind"] == "parse" for v in out):
         hints = parse_hints(text)
         if hints:
@@ -226,25 +279,43 @@ def lint_text(sql: str, config_path: str, fragment: bool = False,
     return out
 
 
-def fix_text(sql: str, config_path: str, fragment: bool = False, rename: bool = False) -> dict[str, Any]:
-    """Apply automatic fixes (formatting/case only). Returns fixed text and counters.
+def fix_text(sql: str, config_path: str, fragment: bool = False, rename: bool = False,
+             *, preview: PreviewCache | None = None) -> dict[str, Any]:
+    """Apply automatic formatting, case and optional AS fixes. Return fixed text and counters.
 
-    rename=True additionally renames local variables/cursors to var_/cur_ (opt-in, see rename.py).
+    rename=True additionally renames local variables/cursors to var_/js_/cur_ (opt-in, see rename.py).
     """
     text, crlf, indent = _prepare(sql, fragment)
-    linter = Linter(config=get_config(config_path, fragment))
+    cfg = get_config(config_path, fragment)
+    linter = Linter(config=cfg)
     rules = linter.get_rulepack()
-    original = linter.parse_string(text)
-    parsed = original
-    renamed: list = []
-    skipped: list = []
-    if rename and parsed.root_variant() and not parsed.violations:
-        from sqlfluff_dbsp.rename import rename_prefixes
+    original, checked, plan = preview._take(sql, cfg) if preview is not None else (None, None, None)
+    verified = None
+    with _large_sql_gc(text):
+        if original is None:
+            original = linter.parse_string(text)
+        parsed = original
+        renamed: list = []
+        skipped: list = []
+        if rename and parsed.root_variant() and not parsed.violations:
+            from sqlfluff_dbsp.rename import rename_prefixes
 
-        r = rename_prefixes(text, linter.config, parsed=original)
-        renamed, skipped = r["renamed"], r["skipped"]
-        parsed = r["parsed"]
-    fixed, before_v, blocked = _safe_fix(parsed, linter, rules, indent)
+            r = rename_prefixes(text, linter.config, parsed=original)
+            renamed, skipped = r["renamed"], r["skipped"]
+            parsed = r["parsed"]
+        # Если проверка не нашла автоматических замен, повторный проход по исходному
+        # дереву не нужен. Изменённый переименованием SQL всегда проходит _safe_fix.
+        if (parsed is original and checked is not None and not original.violations
+                and all(v["kind"] == "style" and not v["fixable"] for v in checked)):
+            fixed, before_v, blocked = original, checked, []
+        else:
+            batch = _try_batch(parsed, linter, rules, indent,
+                               checked if parsed is original else None, plan if parsed is original else None)
+            if batch is None:
+                fixed, before_v, blocked = _safe_fix(parsed, linter, rules, indent)
+            else:
+                fixed, before_v, verified = batch
+                blocked = []
     source = sql.removeprefix("\ufeff").replace("\r\n", "\n")
     final = _restore(fixed.source_str, False, indent)
     unsafe = None
@@ -259,7 +330,13 @@ def fix_text(sql: str, config_path: str, fragment: bool = False, rename: bool = 
         blocked.append({"line": unsafe.line, "codes": [], "before": unsafe.before, "after": unsafe.after})
         fixed, renamed = original, []
     changed = unsafe is None and final != source
-    after_v = _violations(linter.lint_parsed(fixed, rules), indent)
+    # Повторный отчёт нужен для изменённого дерева. Проверки правок выше выполняются всегда.
+    if fixed is original and checked is not None:
+        after_v = checked
+    elif verified is not None and unsafe is None:
+        after_v = verified
+    else:
+        after_v = _violations(linter.lint_parsed(fixed, rules), indent)
     before_count = _fixable_count(before_v)
     return {
         "fixed": (final.replace("\n", "\r\n") if crlf else final) if changed else sql,
@@ -280,6 +357,34 @@ def _violations(linted, indent: str) -> list[dict[str, Any]]:
 
 def _fixable_count(violations: list[dict[str, Any]]) -> int:
     return sum(v["kind"] == "style" and v["fixable"] and not v["warning"] for v in violations)
+
+
+def _try_batch(parsed: ParsedString, linter: Linter, rules: RulePack, indent: str, checked, plan):
+    """Для большого SQL используем готовые правки с координатами исходного дерева.
+
+    Если правила конфликтуют или поменялся смысл, штатный путь заново начнёт
+    с оригинала и при необходимости вернёт список заблокированных правок.
+    """
+    if (len(parsed.source_str) < _BATCH_MIN_CHARS or parsed.violations or not parsed.root_variant()
+            or len(parsed.parsed_variants) != 1 or parsed.config.get("templater") != "raw"):
+        return None
+    if checked is None:
+        auto = RulePack([r for r in rules.rules if r.code in AUTO_FIX_RULES], rules.reference_map)
+        linted = linter.lint_parsed(parsed, auto)
+        plan = batch_fix.plan_for(linted, AUTO_FIX_RULES)
+        checked = _violations(linted, indent)
+    if not plan or any(v["kind"] != "style" for v in checked):
+        return None
+    text = batch_fix.candidate_text(parsed, linter, rules, plan)
+    if not text or text == parsed.source_str:
+        return None
+    candidate = linter.parse_string(text)
+    if _compare_parsed(parsed, candidate) is not None:
+        return None
+    after = _violations(linter.lint_parsed(candidate, rules), indent)
+    if any(v["fixable"] or v["kind"] != "style" for v in after):
+        return None
+    return candidate, checked, after
 
 
 def _compare_parsed(source: ParsedString, final: ParsedString, renames: Optional[dict[str, str]] = None):

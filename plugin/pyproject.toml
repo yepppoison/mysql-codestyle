@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sqlfluff-dbsp"
-version = "0.7.2"
+version = "0.8.2"
 description = "SQLFluff rules for MySQL stored code codestyle"
 requires-python = ">=3.10"
 # The plugin patches the mysql grammar (SAVEPOINT) and relies on parse tree

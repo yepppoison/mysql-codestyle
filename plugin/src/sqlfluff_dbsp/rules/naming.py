@@ -1,4 +1,4 @@
-"""2.2, 2.3, 2.4, 3.10: имена параметров, переменных, курсоров, CTE, индексов; зарезервированные слова."""
+"""2.1–2.4, 3.10. Имена процедур, параметров, переменных, курсоров, CTE, индексов и зарезервированные слова."""
 from __future__ import annotations
 
 import re
@@ -11,6 +11,64 @@ from sqlfluff_dbsp.segments import (
     IDENT_TYPES, code_children, column_definitions, csv, declared_kind, first_child, ident_name, is_temporary,
     keywords, unquote,
 )
+
+
+def _procedure_name(statement):
+    """Только имя процедуры, без схемы и без вызовов функций внутри аргументов CALL."""
+    target = first_child(statement, "function") if statement.is_type("call_statement") else None
+    name = first_child(target if target is not None else statement, "function_name")
+    if name is not None:
+        return next((s for s in reversed(name.segments)
+                     if s.is_type("function_name_identifier", *IDENT_TYPES)), None)
+    return None
+
+
+def _procedure_words(name):
+    parts = unquote(name.raw).split("_")
+    # В старом стиле допускается лишь начальный префикс, за которым остаётся
+    # минимум два слова. Названия проектов в конфигурации не храним.
+    if len(parts) >= 3 and re.fullmatch(r"[A-Z][A-Za-z0-9]*", parts[0]):
+        parts = parts[1:]
+    if len(parts) < 2 or not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+", "_".join(parts)):
+        return []
+    return parts
+
+
+class Rule_NM08(BaseRule):
+    """2.1: имя процедуры содержит сущность и действие в snake_case."""
+
+    groups = ("all", "dbsp")
+    crawl_behaviour = SegmentSeekerCrawler({"create_procedure_statement", "call_statement"})
+
+    def _eval(self, context: RuleContext):
+        name = _procedure_name(context.segment)
+        if name is None or _procedure_words(name):
+            return None
+        return LintResult(anchor=name, description=(
+            "2.1: разделите слова в имени процедуры подчёркиваниями, например order_log_get. "
+            "Заглавные буквы допустимы только в старом префиксе"))
+
+
+class Rule_NM09(BaseRule):
+    """2.1: в имени процедуры не распознано действие после сущности."""
+
+    groups = ("all", "dbsp")
+    config_keywords = ["procedure_actions"]
+    crawl_behaviour = SegmentSeekerCrawler({"create_procedure_statement", "call_statement"})
+
+    def _eval(self, context: RuleContext):
+        name = _procedure_name(context.segment)
+        if name is None:
+            return None
+        words = _procedure_words(name)
+        if not words:
+            return None  # Сначала следует исправить структуру имени по NM08.
+        actions = {a.lower() for a in csv(self.procedure_actions)}
+        if actions and actions.isdisjoint(words[1:]):
+            return LintResult(anchor=name, description=(
+                "2.1: после сущности не распознано действие. Для чтения можно добавить _get, "
+                "например order_log_get. Проверьте назначение процедуры"))
+        return None
 
 
 class Rule_NM01(BaseRule):
@@ -168,9 +226,9 @@ _LAT = re.compile(r"[A-Za-z]")
 
 
 class Rule_NM06(BaseRule):
-    """0: в имени кириллица вместе с латиницей (`js_OutсomingParams` с русской «с») - почти всегда опечатка.
+    """0: в имени кириллица вместе с латиницей (`js_doс` с русской «с») - почти всегда опечатка.
 
-    MySQL считает такое имя отдельным: `js_OutcomingParams` и `js_OutсomingParams` - две разные переменные.
+    MySQL считает такое имя отдельным: `js_doc` и `js_doс` - две разные переменные.
     Сообщается одно нарушение на имя, в месте первого упоминания.
     """
 
@@ -238,8 +296,8 @@ def _name_targets(root) -> list[tuple[str, object]]:
 class Rule_NM05(BaseRule):
     """2.2: зарезервированные слова MySQL нельзя использовать в именах.
 
-    Проверяются таблицы, колонки, алиасы, переменные, курсоры, параметры и CTE. В сообщении - версия,
-    с которой слово зарезервировано. Слова, зарезервированные лишь в части версий, проверяет NM07.
+    Проверяются таблицы, колонки, алиасы, переменные, курсоры, параметры и CTE.
+    Слова, зарезервированные лишь в части версий, проверяет NM07.
     """
 
     groups = ("all", "dbsp")
@@ -254,10 +312,10 @@ class Rule_NM05(BaseRule):
             info = reserved_info(name)
             if info is not None and not info[1]:
                 results.append(LintResult(anchor=ident, description=(
-                    f"2.2: имя {what} `{name}` - зарезервированное слово MySQL ({info[0]})")))
+                    f"2.2: имя {what} `{name}` - зарезервированное слово MySQL")))
             elif name.upper() in extra:
                 results.append(LintResult(anchor=ident, description=(
-                    f"2.2: имя {what} `{name}` - запрещенное документом слово")))
+                    f"2.2: имя {what} `{name}` запрещено настройкой extra_words")))
         return results or None
 
 

@@ -156,6 +156,8 @@ _RULES: list[tuple[re.Pattern, object]] = [(re.compile(p, re.S), r) for p, r in 
      lambda m: f"Нужен один пробел, а стоит: {_ws(m.group(1))}."),
     (r"Unnecessary trailing whitespace at end of file\.", "Лишние пробелы в конце файла."),
     (r"Unnecessary trailing whitespace\.", "Лишние пробелы в конце строки."),
+    (r"Unexpected whitespace before decimal comma ','\.", "Уберите пробел перед запятой в DECIMAL."),
+    (r"Unexpected whitespace before numeric literal\.", "Уберите пробел перед числом."),
     (r"Unexpected whitespace before (.+)\.", lambda m: f"Лишний пробел перед: {_seg_name(m.group(1))}."),
     (r"Unexpected whitespace", "Лишний пробел."),
     (r"Unexpected line break\.", "Лишний перенос строки."),
@@ -163,6 +165,8 @@ _RULES: list[tuple[re.Pattern, object]] = [(re.compile(p, re.S), r) for p, r in 
     (r"Found trailing (.+)\. Expected only leading near line breaks\.",
      lambda m: f"{_seg_name(m.group(1)).capitalize()} в конце строки: при переносе ставьте его в начало "
                "следующей строки."),
+    (r"Found leading comma ','\. Expected only trailing near line breaks\.",
+     "Перенесите запятую в конец предыдущей строки."),
     (r"Found leading (.+)\. Expected only trailing near line breaks\.",
      lambda m: f"{_seg_name(m.group(1)).capitalize()} в начале строки: при переносе ставьте его в конец "
                "предыдущей строки."),
@@ -174,7 +178,7 @@ _RULES: list[tuple[re.Pattern, object]] = [(re.compile(p, re.S), r) for p, r in 
     (r"(?:The )?(.+?)s? should always have a line break both before and after\.",
      lambda m: f"{_seg_name(m.group(1)).capitalize()}: нужен перенос строки до и после."),
     (r"Line is too long \((\d+) > (\d+)\)\.", r"Строка слишком длинная: \1 символов (максимум \2)."),
-    (r"Too many consecutive blank lines\.", "Слишком много пустых строк подряд."),
+    (r"Too many consecutive blank lines\.", "Уберите пустую строку. Достаточно одного переноса."),
     (r"Files must not begin with newlines or whitespace\.", "Файл не должен начинаться с пустых строк или пробелов."),
     (r"Files must end with a single trailing newline\.", "Файл должен заканчиваться одним переводом строки."),
     (r"Function name not immediately followed by parenthesis\.",
@@ -210,6 +214,10 @@ _RULES: list[tuple[re.Pattern, object]] = [(re.compile(p, re.S), r) for p, r in 
     (r"Use of blocked word '(.+)'\.", r"Запрещенное слово '\1'."),
     (r"Found USING statement\. Expected only ON statements\.", "Используйте ON вместо USING."),
     # ---- parsing
+    (r"Maximum parse node count exceeded \(limit (\d+)\)\..*",
+     r"Слишком большой запрос для разбора целиком. Лимит дерева разбора — \1 узлов. Проверьте код по частям."),
+    (r"Maximum parse depth exceeded \(limit (\d+)\)\..*",
+     r"Превышена предельная глубина разбора (\1). Проверьте вложенные выражения."),
     (r"Line (\d+), Position (\d+): Found unparsable section: ('.*?'|\".*?\")(?:\. Expected: (.*))?$", _unparsable),
     (r"Couldn't find closing bracket for opening bracket\.", "Не найдена закрывающая скобка для открывающей."),
     (r"Found unexpected end bracket!?.*", "Лишняя закрывающая скобка."),

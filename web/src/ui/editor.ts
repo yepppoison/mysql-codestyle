@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { sql, MySQL } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
 import { EditorState, Extension, StateEffect, StateField } from "@codemirror/state";
 import {
   Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightWhitespace, keymap,
@@ -78,6 +78,11 @@ export const phrasesRu = EditorState.phrases.of({
   "No diagnostics": "Нарушений нет",
 });
 
+const inputPrivacy = {
+  autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off",
+  writingsuggestions: "false", translate: "no",
+};
+
 export function editorExtensions(onChange: () => void, onCursor: (line: number, col: number) => void): Extension[] {
   return [
     phrasesRu,
@@ -100,6 +105,11 @@ export function editorExtensions(onChange: () => void, onCursor: (line: number, 
     baseTheme,
     keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
     EditorView.updateListener.of(u => {
+      if (searchPanelOpen(u.state) && !searchPanelOpen(u.startState)) {
+        for (const input of u.view.dom.querySelectorAll(".cm-search input.cm-textfield")) {
+          for (const [key, value] of Object.entries(inputPrivacy)) input.setAttribute(key, value);
+        }
+      }
       if (u.docChanged) onChange();
       if (u.selectionSet || u.docChanged) {
         const pos = u.state.selection.main.head;
@@ -107,7 +117,7 @@ export function editorExtensions(onChange: () => void, onCursor: (line: number, 
         onCursor(line.number, pos - line.from + 1);
       }
     }),
-    EditorView.contentAttributes.of({ "aria-label": "SQL", spellcheck: "false" }),
+    EditorView.contentAttributes.of({ "aria-label": "SQL", ...inputPrivacy }),
   ];
 }
 

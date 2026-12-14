@@ -11,25 +11,30 @@
 dialect = mysql
 # raw: no Jinja processing (stored procedures have no templates)
 templater = raw
+# A comment inside the checked SQL must not suppress configured rules.
+disable_noqa = True
 # 1.6: a line is not longer than 200 characters (tab = tab_space_size)
 max_line_length = 200
 # DEFAULT IS 20000: larger files are SKIPPED with a warning and "pass". Never remove.
 large_file_skip_byte_limit = 0
+# The 2,000 SELECT sample needs 122,101 nodes. Keep a finite limit and the default depth cap.
+max_parse_nodes = 150000
 # SQL files are UTF-8 (BOM allowed). Fixed instead of "autodetect": chardet
 # guesses differ between versions (native vs Pyodide) and make native and browser results differ.
 encoding = utf-8-sig
 # Heuristic rules: reported as warnings, they do not fail the check
 #   DS03 (3.7 session variables reset), DC04 (3.2 BOOL/BOOLEAN),
 #   TT03 (3.5 DROP of a temporary table that is never created: the caller may create it),
-#   NM07 (2.2 word reserved only in some MySQL versions)
-warnings = DS03, DC04, TT03, NM07
+#   NM07 (2.2 word reserved only in some MySQL versions),
+#   NM09 (2.1 action not recognised in a procedure name)
+warnings = DS03, DC04, TT03, NM07, NM09
 exclude_rules =
     # identifier case: may break table names with lower_case_table_names=0 (never enable)
     CP02,
     # function case: not regulated by the codestyle
     CP03,
-    # comma position: the codestyle allows leading and trailing commas (1.2)
-    LT04,
+    # 3.10: CTE blocks start on new lines; LT15 disallows blank lines.
+    LT08,
     # one select target per line: not required
     LT09,
     # keywords on a new line: "desirable" in the codestyle, example 3.9 is one line
@@ -58,12 +63,20 @@ tab_space_size = 3
 indented_joins = True
 # 1.3, 1.4: first condition on the ON/WHERE line, next AND on new lines
 implicit_indents = allow
+# 3.1: keep THEN at the end of the IF / WHEN condition (FM05).
+indented_then = False
 # 3.3 example: VALUES / SELECT of an INSERT are indented one level under INSERT.
 # Custom option of the sqlfluff-dbsp grammar patch (plugin/src/sqlfluff_dbsp/dialect_patch.py)
 indented_insert_source = True
 # 3.2, 3.3 examples: DECLARE EXIT HANDLER ... / <tab>BEGIN ... END - the handler block is
 # indented one level under DECLARE. Custom option of the sqlfluff-dbsp grammar patch.
 indented_handler_block = True
+
+# 1.1: one line break, including between statements and CTEs.
+[sqlfluff:rules:layout.newlines]
+maximum_empty_lines_inside_statements = 0
+maximum_empty_lines_between_statements = 0
+maximum_empty_lines_between_batches = 0
 
 # General principles: keywords in UPPERCASE
 [sqlfluff:rules:capitalisation.keywords]
@@ -101,11 +114,16 @@ prefer_count_1 = True
 [sqlfluff:layout:type:procedure_parameter_list]
 spacing_before = touch:inline
 
-# 1.1: space after comma. Example 1.2 (",cst.name") contradicts it
+# 1.1, 1.2: separate items with a space or put the comma before the line break.
 [sqlfluff:layout:type:comma]
 spacing_before = touch
 spacing_after = single
 line_position = trailing
+
+# 1.1: DECIMAL(precision,scale) has no spaces around its comma.
+[sqlfluff:layout:type:decimal_comma]
+spacing_before = touch:inline
+spacing_after = touch:inline
 
 # DEFINER=`user`@`%` exactly as SHOW CREATE PROCEDURE / dbForge print it: spacing not checked
 [sqlfluff:layout:type:definer_segment]
@@ -118,6 +136,10 @@ quoted_identifiers_policy = none
 # ---------------------------------------------------------------- plugin
 # sqlfluff-dbsp parameters (defaults are in plugin_default_config.cfg,
 # repeated here so that the effective values are visible in one place)
+
+# 2.1: an unfamiliar action calls for review. It never triggers renaming.
+[sqlfluff:rules:NM09]
+procedure_actions = get, set, create, update, recalc, close, sync, edit, read, cou, add, delete, remove, insert, write, save, load, list, find, search, count, check, open, start, stop, run, calculate, send, import, export, process, reset, validate, refresh, copy, move, purge, archive, restore
 
 # 2.4
 [sqlfluff:rules:NM01]
@@ -157,12 +179,19 @@ max_string_length = 120
 ignore_session_vars =
 skip_prepare_vars = True
 
+# 3.5
+[sqlfluff:rules:TT04]
+temp_table_prefix = tmp_
+
 # 3.6
 [sqlfluff:rules:HD02]
 reusable_tag = #reusable
 silent_mode_param = arg_silent_mode
 allow_rollback_in_exit_handler = True
 
-# 2.2: the codestyle also names `user` and `text`, which are not reserved in MySQL
+# 2.2: reserved words in MySQL, no extra prohibitions.
 [sqlfluff:rules:NM05]
-extra_words = user, text
+extra_words =
+
+[sqlfluff:rules:FM04]
+allow_inline_config = False

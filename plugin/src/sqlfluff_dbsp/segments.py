@@ -26,6 +26,14 @@ def code_children(seg) -> list:
     return [s for s in seg.segments if not s.is_type(*NON_CODE) and not s.is_meta]
 
 
+def into_variables(clause) -> bool:
+    """Распознаёт INTO var_a, var_b. Исключает OUTFILE, DUMPFILE и имена без запятой."""
+    targets = code_children(clause)[1:]
+    return len(targets) % 2 == 1 and all(
+        s.is_type("comma" if i % 2 else "variable") for i, s in enumerate(targets)
+    )
+
+
 def unquote(raw: str) -> str:
     return raw.strip().strip("`").strip('"')
 

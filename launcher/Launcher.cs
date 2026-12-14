@@ -27,9 +27,9 @@ static class Launcher
     const int MaxClients = 64;          // simultaneous connections; a browser uses about 6
     const int HeaderDeadlineMs = 15000; // whole request head (slow clients are dropped)
 
-    // "Is the server on this port mine?" A running instance keeps a random secret in a per-user
-    // file (%LOCALAPPDATA%, not readable by other users) and answers a ping with
-    // HMAC(secret, nonce). Another process on the port cannot answer, so its page is never opened.
+    // Reuse only this build. A previous build may still have an unsaved document open.
+    // The module ID belongs to the compiled EXE, including its embedded UI and rule bundle.
+    static readonly string BuildId = typeof(Launcher).Module.ModuleVersionId.ToString("N");
     static byte[] Secret;
     static int active;
     static Icon consoleIcon;
@@ -93,6 +93,16 @@ static class Launcher
         catch (Exception ex) { return Fail("Не удалось прочитать встроенные файлы страницы (" + ex.GetType().Name + ")."); }
         if (!Files.ContainsKey("index.html")) return Fail("В exe нет index.html: пересоберите (build-exe.cmd).");
 
+        // An earlier build may have released a lower port since our first launch.
+        for (int p = FirstPort; p < FirstPort + PortTries; p++)
+        {
+            if (!IsOurServer(p)) continue;
+            Console.WriteLine("Линтер уже запущен: http://127.0.0.1:" + p + "/");
+            if (!noBrowser) OpenBrowser(p);
+            Thread.Sleep(1500);
+            return 0;
+        }
+
         TcpListener listener = null;
         int port = 0;
         for (int i = 0; i < PortTries && listener == null; i++)
@@ -106,16 +116,7 @@ static class Launcher
                 listener = l;
                 port = p;
             }
-            catch (SocketException)
-            {
-                if (IsOurServer(p))
-                {
-                    Console.WriteLine("Линтер уже запущен: http://127.0.0.1:" + p + "/");
-                    if (!noBrowser) OpenBrowser(p);
-                    Thread.Sleep(1500);
-                    return 0;
-                }
-            }
+            catch (SocketException) { }  // try the next port
         }
         if (listener == null)
         {
@@ -210,7 +211,7 @@ static class Launcher
     static string SecretFile(int port)
     {
         string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mysql-codestyle");
-        return Path.Combine(dir, "instance-" + port + ".key");
+        return Path.Combine(dir, "instance-" + BuildId + "-" + port + ".key");
     }
 
     static void PublishSecret(int port)
@@ -236,7 +237,8 @@ static class Launcher
 
     static string Proof(byte[] secret, string nonce)
     {
-        using (var h = new HMACSHA256(secret)) return Hex(h.ComputeHash(Encoding.ASCII.GetBytes(nonce)));
+        using (var h = new HMACSHA256(secret))
+            return Hex(h.ComputeHash(Encoding.ASCII.GetBytes(BuildId + ":" + nonce)));
     }
 
     static bool IsOurServer(int port)
@@ -254,6 +256,7 @@ static class Launcher
             string nonce = Hex(n);
             var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + PingPath + "?n=" + nonce);
             req.Proxy = null;
+            req.AllowAutoRedirect = false;
             req.Timeout = 1500;
             req.ReadWriteTimeout = 1500;
             using (var resp = (HttpWebResponse)req.GetResponse())

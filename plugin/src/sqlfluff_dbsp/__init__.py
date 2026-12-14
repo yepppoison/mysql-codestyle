@@ -6,7 +6,7 @@ from sqlfluff.core.plugin import hookimpl
 
 from sqlfluff_dbsp import dialect_patch
 
-__version__ = "0.7.2"
+__version__ = "0.8.2"
 
 # Grammar workarounds for SQLFluff 4.5.0 (SAVEPOINT, SELECT modifiers, EXISTS, indent options).
 # Applied once, at plugin import.
@@ -38,6 +38,8 @@ _block_inline_config()
 def get_rules():
     from sqlfluff_dbsp.rules import ALL_RULES
 
+    dialect_patch.patch_json_table_alias()
+    dialect_patch.patch_into_alias()
     return list(ALL_RULES)
 
 
@@ -50,11 +52,13 @@ def load_default_config() -> dict[str, Any]:
 def get_configs_info() -> dict[str, dict[str, Any]]:
     return {
         "param_prefix": {"definition": "2.4: prefix of IN, INOUT and function parameters"},
+        "procedure_actions": {"definition": "2.1: comma-separated actions in procedure names"},
         "out_param_prefix": {"definition": "2.4: prefix of OUT procedure parameters"},
         "var_prefix": {"definition": "2.4: prefix of local variables"},
         "cursor_prefix": {"definition": "2.4: prefix of cursors"},
         "json_prefix": {"definition": "2.4: prefix of local variables of type JSON"},
         "cte_prefix": {"definition": "3.10: prefix of CTE names"},
+        "temp_table_prefix": {"definition": "3.5: prefix of temporary table names"},
         "index_prefix": {"definition": "2.3: prefix of non-unique index names"},
         "unique_index_prefix": {"definition": "2.3: prefix of unique index names"},
         "index_name_check": {"definition": "2.3: full | table | prefix - how strictly index names are checked",

@@ -127,7 +127,7 @@ def rename_prefixes(text: str, config: FluffConfig, *, parsed: ParsedString | No
         used_names: set[str] = set()
         strings: list[str] = []
         occurrences: dict[str, list] = {n: [] for n in todo}
-        # 'user_demo' in `SELECT x AS 'user_demo'` is an alias, not a string of dynamic SQL
+        # В SELECT x AS 'alias_x' строка задаёт алиас и не содержит динамического SQL.
         alias_ids = {id(r) for al in unit.crawl("alias_expression") for r in al.raw_segments}
         for raw in unit.segment.raw_segments:
             if raw.is_type("quoted_literal", "single_quote", "double_quote"):
@@ -153,8 +153,9 @@ def rename_prefixes(text: str, config: FluffConfig, *, parsed: ParsedString | No
                 if len([s for s in code_children(ref) if s.is_type(*IDENT_TYPES)]) > 1:
                     occurrences[low].append(("keep", raw))
                     continue
-                # INSERT INTO t (col, ...) and UPDATE ... SET col = ...: columns
-                if len(types) >= 2 and types[-2] == "bracketed" and "insert_statement" in types[-3:-1]:
+                # INSERT/REPLACE INTO t (col, ...) and UPDATE ... SET col = ...: columns
+                if (len(types) >= 3 and types[-2] == "bracketed"
+                        and types[-3] in ("insert_statement", "replace_statement")):
                     occurrences[low].append(("keep", raw))
                     continue
                 if types[-2:-1] == ["set_clause"] and code_children(path[-2].segment)[0] is ref:
